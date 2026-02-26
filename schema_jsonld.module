@@ -1,0 +1,155 @@
+<?php
+
+/**
+ * @file
+ * Schema.org JSON-LD Markup module.
+ *
+ * Adds JSON-LD structured data (schema.org) to pages for better SEO and
+ * rich snippet rendering in search engines.
+ */
+
+use Drupal\node\NodeInterface;
+use Drupal\Core\Url;
+
+/**
+ * Implements hook_node_view().
+ *
+ * Adds NewsArticle schema to article nodes and Organization schema to site.
+ */
+function schema_jsonld_node_view(array &$build, NodeInterface $node, $view_mode) {
+  if ($view_mode !== 'full') {
+    return;
+  }
+
+  // Add NewsArticle schema to articles.
+  if ($node->getType() === 'article') {
+    $schema = _schema_jsonld_get_article_schema($node);
+    if ($schema) {
+      $build['#attached']['html_head'][] = [
+        [
+          '#tag' => 'script',
+          '#attributes' => [
+            'type' => 'application/ld+json',
+          ],
+          '#value' => json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ],
+        'schema_newsarticle',
+      ];
+    }
+  }
+
+  // Add Organization schema to all pages (once).
+  if (!isset($build['#attached']['html_head']['schema_organization'])) {
+    $schema = _schema_jsonld_get_organization_schema();
+    if ($schema) {
+      $build['#attached']['html_head'][] = [
+        [
+          '#tag' => 'script',
+          '#attributes' => [
+            'type' => 'application/ld+json',
+          ],
+          '#value' => json_encode($schema, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ],
+        'schema_organization',
+      ];
+    }
+  }
+}
+
+/**
+ * Generate NewsArticle schema for an article node.
+ *
+ * @param \Drupal\node\NodeInterface $node
+ *   The article node.
+ *
+ * @return array|null
+ *   JSON-LD schema array or NULL.
+ */
+function _schema_jsonld_get_article_schema(NodeInterface $node) {
+  $schema = [
+    '@context' => 'https://schema.org',
+    '@type' => 'NewsArticle',
+    'headline' => $node->getTitle(),
+    'url' => $node->toUrl('canonical', ['absolute' => TRUE])->toString(),
+    'datePublished' => $node->getCreatedTime() ? gmdate('c', $node->getCreatedTime()) : NULL,
+    'dateModified' => $node->getChangedTime() ? gmdate('c', $node->getChangedTime()) : NULL,
+    'author' => [
+      '@type' => 'Person',
+      'name' => $node->getOwner()->getDisplayName(),
+    ],
+    'publisher' => [
+      '@type' => 'Organization',
+      'name' => \Drupal::config('system.site')->get('name'),
+      'logo' => [
+        '@type' => 'ImageObject',
+        'url' => \Drupal::request()->getSchemeAndHttpHost() . '/themes/commsdealer/logo.png',
+      ],
+    ],
+  ];
+
+  // Add image if field_media exists and has value.
+  if ($node->hasField('field_media') && !$node->get('field_media')->isEmpty()) {
+    $media = $node->get('field_media')->entity;
+    if ($media && $media->hasField('field_media_image')) {
+      $image_field = $media->get('field_media_image');
+      if (!$image_field->isEmpty()) {
+        $file = $image_field->entity;
+        if ($file) {
+          $image_url = \Drupal::service('file_url_generator')->generateAbsoluteString($file->getFileUri());
+          $schema['image'] = [
+            '@type' => 'ImageObject',
+            'url' => $image_url,
+            'height' => 800,
+            'width' => 1200,
+          ];
+        }
+      }
+    }
+  }
+
+  // Add description from summary or body.
+  $description = '';
+  if ($node->hasField('body')) {
+    $description = !empty($node->body->summary) ? $node->body->summary : substr(strip_tags($node->body->value), 0, 160);
+  }
+  if ($description) {
+    $schema['description'] = $description;
+  }
+
+  // Add keywords from tags if available.
+  if ($node->hasField('field_tags') && !$node->get('field_tags')->isEmpty()) {
+    $keywords = [];
+    foreach ($node->get('field_tags') as $tag) {
+      if ($tag->entity) {
+        $keywords[] = $tag->entity->getName();
+      }
+    }
+    if ($keywords) {
+      $schema['keywords'] = implode(', ', $keywords);
+    }
+  }
+
+  return array_filter($schema);
+}
+
+/**
+ * Generate Organization schema for the site.
+ *
+ * @return array
+ *   JSON-LD schema array.
+ */
+function _schema_jsonld_get_organization_schema() {
+  $site_name = \Drupal::config('system.site')->get('name');
+  $site_url = \Drupal::request()->getSchemeAndHttpHost();
+
+  return [
+    '@context' => 'https://schema.org',
+    '@type' => 'Organization',
+    'name' => $site_name,
+    'url' => $site_url,
+    'logo' => $site_url . '/themes/commsdealer/logo.png',
+    'sameAs' => [
+      // Add social media profiles as needed
+    ],
+  ];
+}

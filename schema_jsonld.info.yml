@@ -1,0 +1,7 @@
+name: 'Schema.org JSON-LD Markup'
+description: 'Adds JSON-LD structured data (schema.org) to pages for enhanced SEO and rich snippets'
+type: module
+core_version_requirement: '^10'
+dependencies:
+  - node
+  - system
